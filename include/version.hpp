@@ -14,6 +14,12 @@
 // overlay), version jumps (upgrade --image, CLI/ubus/LuCI), and safe-update
 // fixes proven against a live Frigate 0.18 upgrade (start_period-aware
 // window, provenance-restoring rollback, shadow-merge mount dedup).
+// 3.6.5: maintainability + robustness pass - host-runnable unit tests
+// (compose golden files, cron, validation, fs helpers) with a CI gate,
+// container.cpp split into fs/cron/validate/units modules, strict number
+// parsing (no more atoi partial reads), one shared mkdir_p, a json_num
+// float-truncation fix, durable atomic registry/auth writes (fsync +
+// parent-dir sync), and a deterministic compose fuzz harness + seed corpus.
 // 3.2.0: cancel-safe pulls + truthful rollback (provenance swaps with the
 // bundle), upgrade locking, new-version tag detection with one-click jumps,
 // per-container notes/links, swap_max + oom_score_adj, live-bind device
@@ -94,4 +100,4 @@
 // package installation. The chroot environment used for Dockerfile RUN steps
 // now bind-mounts /dev/pts recursively and ensures /dev/null exists before
 // executing commands, which apt/dpkg require to function correctly.
-#define UXCD_VERSION "3.6.2"
+#define UXCD_VERSION "3.6.5"
