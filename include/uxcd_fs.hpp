@@ -24,7 +24,19 @@ bool rm_rf(const std::string& path);
 
 // Write `data` to `path`, created mode 0600 from the start (no world-readable
 // window before a chmod) - the registry + shadow configs may hold env
-// secrets. Returns false + err on failure.
+// secrets. Loops short writes, fsyncs before close, and checks close() for a
+// deferred write error. Returns false + err on failure.
 bool write_secure(const std::string& path, const std::string& data, std::string& err);
+
+// Durable atomic replace of `path`: write path+".tmp" (see write_secure),
+// chmod it to `mode` (tightens a pre-existing tmp), rename over `path`, then
+// fsync the parent directory, so a power loss can neither leave a half-written
+// file nor lose the rename itself. Returns false + err on failure.
+bool atomic_write(const std::string& path, const std::string& data, mode_t mode, std::string& err);
+
+// fsync the directory holding `path`, making a just-done rename() durable.
+// For custom rotations (e.g. the .bak dance in setconfig) that cannot use
+// atomic_write() directly.
+bool fsync_parent(const std::string& path, std::string& err);
 
 }

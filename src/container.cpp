@@ -55,10 +55,12 @@ namespace {
 
 // The extracted uxcd:: helpers above stay callable unqualified from this
 // file-local region, so the call sites below read unchanged.
+using uxcd::atomic_write;
 using uxcd::cron_field;
 using uxcd::cron_match;
 using uxcd::dir_size;
 using uxcd::json_bool;
+using uxcd::fsync_parent;
 using uxcd::json_num;
 using uxcd::mkdir_p;
 using uxcd::parse_target;
@@ -483,15 +485,8 @@ JSON read_auth() {
 
 bool write_auth(const JSON& j, std::string& err) {
 	mkdir_p(AUTH_FILE.substr(0, AUTH_FILE.rfind('/')), 0700);
-	std::string tmp = AUTH_FILE + ".tmp";
-	{
-		std::ofstream of(tmp);
-		if ( !of ) { err = "cannot write " + AUTH_FILE; return false; }
-		of << j.dump(true) << "\n";
-	}
-	chmod(tmp.c_str(), 0600);
-	if ( rename(tmp.c_str(), AUTH_FILE.c_str()) != 0 ) { err = "cannot replace " + AUTH_FILE; unlink(tmp.c_str()); return false; }
-	return true;
+	// Same tmp name as before (AUTH_FILE + ".tmp"), now durable + tightened.
+	return atomic_write(AUTH_FILE, j.dump(true) + "\n", 0600, err);
 }
 
 // parse_target()/json_bool()/json_num() now live in src/uxcd_units.cpp and
@@ -929,10 +924,12 @@ namespace {   // back to the file-local helpers
 
 // Same extracted helpers as above (namespace uxcd); this second file-local
 // region needs its own declarations.
+using uxcd::atomic_write;
 using uxcd::cron_field;
 using uxcd::cron_match;
 using uxcd::dir_size;
 using uxcd::json_bool;
+using uxcd::fsync_parent;
 using uxcd::json_num;
 using uxcd::mkdir_p;
 using uxcd::parse_target;
@@ -3357,8 +3354,10 @@ bool setconfig(const std::string& name, const JSON& config, std::string& err) {
 	rename(path.c_str(), ( path + ".bak" ).c_str());   // best effort backup
 	if ( rename(tmp.c_str(), path.c_str()) != 0 ) {
 		err = std::string("cannot replace ") + path + ": " + strerror(errno);
+		unlink(tmp.c_str());
 		return false;
 	}
+	if ( !fsync_parent(path, err)) return false;        // make the rotation durable
 
 	auto it = containers.find(name);
 	if ( it != containers.end())
@@ -4412,18 +4411,9 @@ bool rename_container(const std::string& old_name, const std::string& new_name, 
 
 	JSON cfg = read_config(old_name);
 	cfg["name"] = new_name;
-	std::string tmp = UXC_DIR + new_name + ".json.tmp";
-	{
-		std::ofstream of(tmp);
-		if ( !of ) { err = "cannot write registry for '" + new_name + "'"; return false; }
-		of << cfg.dump(true) << "\n";
-	}
-	chmod(tmp.c_str(), 0600);
-	if ( rename(tmp.c_str(), ( UXC_DIR + new_name + ".json" ).c_str()) != 0 ) {
-		err = std::string("cannot create ") + new_name + ".json: " + strerror(errno);
-		unlink(tmp.c_str());
+	// Same tmp name as before (<name>.json.tmp), now durable + tightened.
+	if ( !atomic_write(UXC_DIR + new_name + ".json", cfg.dump(true) + "\n", 0600, err))
 		return false;
-	}
 	unlink(( UXC_DIR + old_name + ".json" ).c_str());
 
 	rename(( LOG_DIR + old_name + ".log" ).c_str(),   ( LOG_DIR + new_name + ".log" ).c_str());

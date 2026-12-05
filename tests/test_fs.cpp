@@ -52,6 +52,29 @@ int main() {
 	CHECK(read_all(w + ".json") == "secret-data");
 	CHECK(mode_of(w + ".json") == 0600);
 
+	// atomic_write: durable replace with tightened mode, no tmp left behind
+	{
+		std::string a = base + "/auth.json";
+		err.clear();
+		CHECK(uxcd::atomic_write(a, "v1", 0600, err) && err.empty());
+		CHECK(read_all(a) == "v1" && mode_of(a) == 0600);
+		CHECK(!fs::exists(a + ".tmp"));
+		CHECK(uxcd::atomic_write(a, "v2-longer-content", 0600, err) && err.empty());
+		CHECK(read_all(a) == "v2-longer-content" && mode_of(a) == 0600);
+		CHECK(!fs::exists(a + ".tmp"));
+		// A pre-existing wide tmp is tightened, never left behind world-readable.
+		{
+			std::ofstream f(a + ".tmp");
+			f << "stale";
+		}
+		chmod((a + ".tmp").c_str(), 0644);
+		CHECK(uxcd::atomic_write(a, "v3", 0600, err) && err.empty());
+		CHECK(read_all(a) == "v3" && mode_of(a) == 0600);
+	}
+	// fsync_parent: true for a real dir, false where there is no dir
+	CHECK(uxcd::fsync_parent(base + "/w.json", err));
+	CHECK(!uxcd::fsync_parent(base + "/no-such-dir-xyz/f", err) && !err.empty());
+
 	// rm_rf: removes trees incl. symlinks, refuses "" and "/", tolerates missing
 	CHECK(uxcd::mkdir_p(base + "/tree/sub", 0755));
 	{
