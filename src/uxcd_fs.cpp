@@ -66,8 +66,21 @@ unsigned long long dir_size(const std::string& path) {
 	for ( ; it != end; it.increment(ec)) {
 		if ( ec )
 			break;
-		if ( it -> is_regular_file(ec) && !ec )
-			total += (unsigned long long)it -> file_size(ec);
+		std::error_code e2;
+		if ( it -> is_symlink(e2)) {
+			// lstat semantics per entry: count the link itself, never follow
+			if ( e2 )
+				continue;
+			std::filesystem::path tgt = std::filesystem::read_symlink(it -> path(), e2);
+			if ( !e2 )
+				total += (unsigned long long)tgt.string().size();
+		} else if ( it -> is_regular_file(e2)) {
+			if ( e2 )
+				continue;
+			unsigned long long sz = (unsigned long long)it -> file_size(e2);
+			if ( !e2 )
+				total += sz;
+		}
 	}
 	return total;
 }

@@ -117,3 +117,15 @@ install: uxcd uxe uxc
 .PHONY: clean
 clean:
 	@rm -rf objs uxcd uxe uxc
+
+# Host-runnable unit tests: only the ubus/uloop-free modules + the vendored
+# JSON sources, so this works on Debian with plain g++ (no OpenWrt libraries).
+.PHONY: test
+test:
+	$(MAKE) -C tests run
+
+# Compose-parser fuzz run (seed corpus + deterministic mutations, no libFuzzer
+# needed; build it under libFuzzer separately for deeper runs).
+.PHONY: fuzz
+fuzz:
+	$(MAKE) -C tests fuzz
