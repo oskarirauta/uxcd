@@ -1,0 +1,20 @@
+# edge shapes: quoted hashes, flow style, long-form items, odd indents
+services:
+  tricky:
+    image: "myreg:5000/org/img:1.0 # not a comment"
+    command: echo "#fff" # trailing comment
+    environment:
+      - "HASH=abc#def"
+      - 'SINGLE=it''s'
+    ports: { web: "80:80" } # flow style: warned + skipped, not a crash
+    volumes:
+      - namedvol:/data
+      - name: longform # long-form list item: warned + skipped
+    emptyval:
+    deep:
+      l1:
+        l2:
+          l3:
+            l4: leaf
+  "quoted service":
+    image: busybox

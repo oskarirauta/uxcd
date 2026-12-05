@@ -1,0 +1,26 @@
+services:
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.alt
+    container_name: myapp
+    env_file:
+      - common.env
+      - extra.env
+    user: "1000:1000"
+    stop_signal: SIGQUIT
+    stop_grace_period: "45"
+    shm_size: 128m
+    tmpfs: /run:size=100m
+    ulimits:
+      nofile:
+        soft: "1024"
+        hard: "2048"
+    sysctls:
+      net.core.somaxconn: "1024"
+    cap_add:
+      - NET_ADMIN
+    cap_drop:
+      - ALL
+    network_mode: host
+    restart: "no"
