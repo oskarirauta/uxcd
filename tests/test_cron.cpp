@@ -51,9 +51,16 @@ int main() {
 	CHECK(!uxcd::cron_match("* * * *", t));
 	CHECK(!uxcd::cron_match("", t));
 
-	// Current quirk, pinned: atoi() partially consumes, so "5x" matches 5.
-	// The strict-parsing follow-up turns these into non-matches.
-	CHECK(uxcd::cron_field("5x", 5, 0, 59));
+	// Strict: a token that is not a number where one is required never
+	// matches (fail closed). atoi() used to partially consume these.
+	CHECK(!uxcd::cron_field("5x", 5, 0, 59));
+	CHECK(!uxcd::cron_field("/15", 0, 0, 59));
+	CHECK(!uxcd::cron_field("/15", 15, 0, 59));
+	CHECK(!uxcd::cron_field("-5", 0, 0, 59));
+	CHECK(!uxcd::cron_field("1-", 1, 0, 59));
+	CHECK(!uxcd::cron_field("1-x", 1, 0, 59));
+	CHECK(uxcd::cron_field("*/x", 5, 0, 59));   // garbage step falls back to 1
+	CHECK(!uxcd::cron_match("5x * * * *", t));
 
 	return test_report("test_cron");
 }

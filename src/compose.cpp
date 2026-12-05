@@ -1,5 +1,6 @@
 #include "compose.hpp"
 #include "json.hpp"
+#include "uxcd_parse_num.hpp"
 
 #include <fstream>
 #include <sstream>
@@ -272,7 +273,11 @@ bool parse(const std::string& compose_path, const std::string& infra_override, P
 		{ const Node* u = s.find("user"); if ( u && u->kind == 0 ) svc.user = u->scalar; }
 		{ const Node* x = s.find("env_file"); if ( x ) { if ( x->kind == 0 ) svc.env_file.push_back(x->scalar); else svc.env_file = scalars(x); } }
 		{ const Node* ss = s.find("stop_signal"); if ( ss && ss->kind == 0 ) svc.stop_signal = ss->scalar; }
-		{ const Node* sg = s.find("stop_grace_period"); if ( sg && sg->kind == 0 ) svc.stop_grace = atoi(sg->scalar.c_str()); }
+		{ const Node* sg = s.find("stop_grace_period"); if ( sg && sg->kind == 0 ) {
+			int g;
+			if ( ::uxcd::parse_int_strict(sg->scalar, g) && g >= 0 ) svc.stop_grace = g;
+			else out.warnings.push_back("service '" + svc.name + "' has a non-numeric stop_grace_period, ignored");
+		} }
 		{ const Node* sh = s.find("shm_size"); if ( sh && sh->kind == 0 ) svc.shm_size = sh->scalar; }
 		{ const Node* tf = s.find("tmpfs"); if ( tf ) { if ( tf->kind == 0 ) svc.tmpfs.push_back(tmpfs_norm(tf->scalar)); else for ( const std::string& t : scalars(tf)) svc.tmpfs.push_back(tmpfs_norm(t)); } }
 		{ const Node* ul = s.find("ulimits");
@@ -341,7 +346,11 @@ bool parse_run(const std::vector<std::string>& args, const std::string& infra_ov
 		else if ( opt == "--mount" ) { val(i); out.warnings.push_back("--mount syntax not parsed; use -v src:dst[:ro]"); }
 		else if ( opt == "-u" || opt == "--user" ) s.user = val(i);
 		else if ( opt == "--stop-signal" ) s.stop_signal = val(i);
-		else if ( opt == "--stop-timeout" ) s.stop_grace = atoi(val(i).c_str());
+		else if ( opt == "--stop-timeout" ) {
+			int g;
+			if ( !::uxcd::parse_int_strict(val(i), g) || g < 0 ) { err = "--stop-timeout needs a non-negative number of seconds"; return false; }
+			s.stop_grace = g;
+		}
 		else if ( opt == "--shm-size" ) s.shm_size = val(i);
 		else if ( opt == "--tmpfs" ) s.tmpfs.push_back(tmpfs_norm(val(i)));
 		else if ( opt == "--ulimit" ) { std::string u = ulimit_norm(val(i)); if ( !u.empty()) s.rlimits.push_back(u); }
@@ -410,8 +419,9 @@ std::string preview(const Plan& plan) {
 				std::string soft = colon == std::string::npos ? sh : sh.substr(0, colon);
 				std::string hard = colon == std::string::npos ? sh : sh.substr(colon + 1);
 				JSON o = JSON::Object(); o["type"] = type;
-				if ( !soft.empty()) o["soft"] = (long long)atoll(soft.c_str());
-				if ( !hard.empty()) o["hard"] = (long long)atoll(hard.c_str());
+				long long n;
+				if ( !soft.empty() && ::uxcd::parse_num_strict(soft, n)) o["soft"] = n;
+				if ( !hard.empty() && ::uxcd::parse_num_strict(hard, n)) o["hard"] = n;
 				ra.append(o);
 			}
 			if ( ra.begin() != ra.end()) j["rlimits"] = ra;

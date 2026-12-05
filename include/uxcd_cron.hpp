@@ -9,7 +9,9 @@
 namespace uxcd {
 
 // True when `value` matches one comma-separated field (`*`, `a`, `a-b`,
-// `*/step`, `a-b/step`), clamped to [lo, hi].
+// `*/step`, `a-b/step`), clamped to [lo, hi]. A token that is not a number
+// where one is required never matches (fail closed: a typo fires nothing
+// instead of firing at the wrong time).
 bool cron_field(const std::string& spec, int value, int lo, int hi);
 
 // True when all five fields match local time `t`. dow 0 and 7 are both

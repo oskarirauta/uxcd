@@ -32,9 +32,8 @@ int main() {
 	CHECK(uxcd::json_bool(o, "str", true));     // wrong type -> the default
 	CHECK(!uxcd::json_bool(o, "str", false));
 	CHECK(uxcd::json_num(o, "num", 0) == 42);
-	// Known wart, pinned: to_number() truncates FLOAT, so 1.5 reads back as 1.
-	// The hardening follow-up returns the real 1.5 via to_float().
-	CHECK(uxcd::json_num(o, "flt", 0) == 1);
+	// FLOAT goes through to_float(): no truncation (to_number() is long long).
+	CHECK(uxcd::json_num(o, "flt", 0) == 1.5);
 	CHECK(uxcd::json_num(o, "missing", 7) == 7);
 	CHECK(uxcd::json_num(o, "str", 7) == 7);    // string is not a number
 	CHECK(uxcd::json_num(o, "flag", 7) == 7);   // bool is not a number

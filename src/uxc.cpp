@@ -23,6 +23,8 @@
 #include "json.hpp"
 #include "usage.hpp"
 #include "version.hpp"
+#include "uxcd_fs.hpp"
+#include "uxcd_parse_num.hpp"
 
 // the docker2uxc converter, called directly instead of exec'ing it
 #include "convert.hpp"
@@ -39,15 +41,7 @@ static const char* UXC_DIR = "/etc/uxc/";
 // pulls in uci uxcd.main.bundle_dir; the CLI reads the same setting so `uxc
 // pull` and the web UI cannot disagree about where containers live. Falls back
 // to the built-in default, and only then to the current directory.
-// mkdir -p
-static void mkdir_p(const std::string& path, mode_t mode) {
-	std::string acc;
-	for ( size_t i = 0; i < path.size(); ++i ) {
-		acc += path[i];
-		if ( path[i] == '/' && acc.size() > 1 ) mkdir(acc.c_str(), mode);
-	}
-	mkdir(path.c_str(), mode);
-}
+// (mkdir -p is uxcd::mkdir_p from src/uxcd_fs.cpp - the third copy is gone.)
 
 static std::string default_bundle_dir() {
 	try {
@@ -269,7 +263,7 @@ static void fill_opts(docker2uxc::Options& o, usage_t& usage, const std::string&
 		o.dockerfile = abspath(o.dockerfile);      // survive the chdir below
 		o.context    = abspath(o.context);
 		std::string bd = default_bundle_dir();
-		mkdir_p(bd, 0755);
+		uxcd::mkdir_p(bd, 0755);
 		if ( chdir(bd.c_str()) != 0 )
 			fprintf(stderr, "uxc: cannot use bundle dir %s (%s) - writing to the current directory instead\n",
 			        bd.c_str(), strerror(errno));
@@ -333,7 +327,7 @@ static int cmd_deploy(usage_t& usage, const std::string& rname, const std::strin
 		std::string::size_type s = out.find_last_of('/');
 		bdir = ( s == std::string::npos ) ? std::string(".") : ( s == 0 ? std::string("/") : out.substr(0, s));
 	} else bdir = default_bundle_dir();
-	mkdir_p(bdir, 0755);
+	uxcd::mkdir_p(bdir, 0755);
 	{
 		char* rp = realpath(bdir.c_str(), nullptr);
 		if ( rp ) { bdir = rp; free(rp); }
@@ -718,7 +712,8 @@ static int cmd_rollback(const std::string& name) {
 
 static int signal_by_name(const std::string& s) {
 	if ( s.empty()) return SIGTERM;
-	if ( s[0] >= '0' && s[0] <= '9' ) return atoi(s.c_str());
+	// Strict: "9x" is not signal 9 - unknown, reported by the caller.
+	if ( s[0] >= '0' && s[0] <= '9' ) { int n; return uxcd::parse_int_strict(s, n) ? n : -1; }
 	std::string n = s;
 	if ( n.rfind("SIG", 0) == 0 ) n = n.substr(3);
 	struct { const char* n; int s; } map[] = {

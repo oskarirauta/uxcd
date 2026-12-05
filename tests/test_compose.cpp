@@ -118,6 +118,23 @@ int main() {
 	write_file(g_dir + "/tab.yml", "services:\n\tweb:\n");
 	CHECK(!compose::parse(g_dir + "/tab.yml", "", bad, err));     // tabs rejected
 
+	// --- strict numbers -------------------------------------------------------
+	write_file(g_dir + "/grace.yml",
+		"services:\n"
+		"  odd:\n"
+		"    image: busybox\n"
+		"    stop_grace_period: \"30x\"\n");
+	{
+		compose::Plan gp;
+		CHECK(compose::parse(g_dir + "/grace.yml", "", gp, err));
+		CHECK(gp.services.size() == 1 && gp.services[0].stop_grace == 0);
+		CHECK(has_warn(gp, "stop_grace_period"));
+	}
+	{
+		compose::Plan rp;
+		CHECK(!compose::parse_run({ "run", "--stop-timeout", "abc", "busybox" }, "", rp, err) && !err.empty());
+	}
+
 	// --- docker run ----------------------------------------------------------
 	{
 		compose::Plan rp;

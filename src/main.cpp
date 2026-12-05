@@ -7,6 +7,7 @@
 #include "version.hpp"
 #include "config.hpp"
 #include "container.hpp"
+#include "uxcd_fs.hpp"
 
 extern "C" {
 #include <libubox/uloop.h>   // uloop_end(): async-signal-safe way to stop the loop from a signal handler
@@ -236,18 +237,8 @@ static int build_func(const std::string& method, const JSON& req, JSON& res) {
 			std::string::size_type s = parent.find_last_of('/');
 			parent = ( s == std::string::npos ) ? std::string(".") : ( s == 0 ? std::string("/") : parent.substr(0, s));
 			if ( !parent.empty() && parent != "." && parent != "/" ) {
-				std::string cur = ( parent[0] == '/' ) ? std::string("/") : std::string();
-				std::string part;
-				for ( std::string::size_type i = 0; i <= parent.size(); ++i ) {
-					char ch = ( i < parent.size() ) ? parent[i] : '/';
-					if ( ch == '/' ) {
-						if ( part.empty()) continue;
-						if ( cur.empty() || cur == "/" ) cur += part;
-						else cur += "/" + part;
-						mkdir(cur.c_str(), 0755);
-						part.clear();
-					} else part += ch;
-				}
+				std::string merr;
+				if ( !uxcd::mkdir_p(parent, 0755, &merr)) { res["error"] = "cannot create " + parent + ": " + merr; return 0; }
 			}
 		}
 		std::string path = dir + ".Dockerfile";

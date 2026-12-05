@@ -2,6 +2,7 @@
 
 #include "uci.hpp"
 #include "config.hpp"
+#include "uxcd_parse_num.hpp"
 
 namespace uxcd {
 
@@ -21,7 +22,9 @@ void load_config(const std::string& path) {
 		auto num = [&](const char* k, int def) -> int {
 			if ( !s.contains(k)) return def;
 			std::string v = s[k].to_string();
-			return v.empty() ? def : atoi(v.c_str());
+			int n;
+			// Strict: "60s" no longer reads as 60 - a typo keeps the default.
+			return ( !v.empty() && parse_int_strict(v, n)) ? n : def;
 		};
 		auto flag = [&](const char* k, bool def) -> bool {
 			if ( !s.contains(k)) return def;

@@ -1,6 +1,6 @@
 #include "uxcd_cron.hpp"
+#include "uxcd_parse_num.hpp"
 
-#include <cstdlib>
 #include <vector>
 
 namespace uxcd {
@@ -16,17 +16,22 @@ bool cron_field(const std::string& spec, int value, int lo, int hi) {
 		int step = 1;
 		size_t slash = tok.find('/');
 		if ( slash != std::string::npos ) {
-			step = atoi(tok.c_str() + slash + 1);
-			tok.erase(slash);
-			if ( step < 1 )
+			if ( !parse_int_strict(tok.substr(slash + 1), step) || step < 1 )
 				step = 1;
+			tok.erase(slash);
 		}
 		int a, b;
 		if ( tok == "*" ) { a = lo; b = hi; }
 		else {
 			size_t dash = tok.find('-');
-			a = atoi(tok.c_str());
-			b = ( dash != std::string::npos ) ? atoi(tok.c_str() + dash + 1) : a;
+			std::string as = ( dash == std::string::npos ) ? tok : tok.substr(0, dash);
+			std::string bs = ( dash == std::string::npos ) ? tok : tok.substr(dash + 1);
+			if ( !parse_int_strict(as, a))
+				continue;                    // not a number where one is required: never match
+			if ( dash == std::string::npos )
+				b = a;
+			else if ( !parse_int_strict(bs, b))
+				continue;
 		}
 		if ( value < a || value > b )
 			continue;

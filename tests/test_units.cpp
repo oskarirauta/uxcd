@@ -37,13 +37,24 @@ int main() {
 		uxcd::parse_target("example.com", h, port, p);
 		CHECK(h == "example.com" && port == -1);   // missing port: untouched
 	}
-	// Current quirk, pinned: atoi() partially consumes, so "80x" yields 80.
-	// The strict-parsing follow-up leaves `port` unchanged instead.
+	// Strict: a malformed port leaves `port` unchanged (atoi() yielded 80).
 	{
 		std::string h, p;
 		int port = -1;
 		uxcd::parse_target("example.com:80x", h, port, p);
-		CHECK(h == "example.com" && port == 80);
+		CHECK(h == "example.com" && port == -1);
+	}
+	{
+		std::string h, p;
+		int port = 7;
+		uxcd::parse_target("example.com:99999", h, port, p);
+		CHECK(h == "example.com" && port == 7);   // out of range: unchanged
+	}
+	{
+		std::string h, p;
+		int port = 7;
+		uxcd::parse_target("example.com:http/path", h, port, p);
+		CHECK(h == "example.com" && port == 7 && p == "/path");
 	}
 
 	return test_report("test_units");

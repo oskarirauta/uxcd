@@ -35,6 +35,7 @@
 #include "json.hpp"
 #include "usage.hpp"
 #include "version.hpp"
+#include "uxcd_parse_num.hpp"
 
 // ---- pty proxy state ---------------------------------------------------------
 static int g_master = -1;
@@ -198,7 +199,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 
-	// parse uid[:gid]
+	// parse uid[:gid] - strict: garbage used to silently become uid 0 (root).
 	uid_t uid = 0;
 	gid_t gid = 0;
 	bool set_ids = false;
@@ -207,8 +208,15 @@ int main(int argc, char** argv) {
 		std::string us = uidgid, gs;
 		size_t c = uidgid.find(':');
 		if ( c != std::string::npos ) { us = uidgid.substr(0, c); gs = uidgid.substr(c + 1); }
-		uid = (uid_t)atoi(us.c_str());
-		gid = gs.empty() ? (gid_t)uid : (gid_t)atoi(gs.c_str());
+		int ui, gi;
+		if ( !uxcd::parse_int_strict(us, ui) || ui < 0 ) { fprintf(stderr, "uxe: invalid uid '%s'\n", us.c_str()); return 1; }
+		uid = (uid_t)ui;
+		if ( gs.empty())
+			gid = uid;
+		else {
+			if ( !uxcd::parse_int_strict(gs, gi) || gi < 0 ) { fprintf(stderr, "uxe: invalid gid '%s'\n", gs.c_str()); return 1; }
+			gid = (gid_t)gi;
+		}
 	}
 
 	// decide whether to use a pty

@@ -25,7 +25,11 @@ double json_num(const JSON& o, const char* key, double def) {
 	if ( !o.contains(key))
 		return def;
 	JSON v = o[key];
-	return ( v.type() == JSON::TYPE::INT || v.type() == JSON::TYPE::FLOAT ) ? v.to_number() : def;
+	// NB: to_number() is long long, so FLOAT must go through to_float() -
+	// otherwise 1.5 reads back truncated as 1.
+	if ( v.type() == JSON::TYPE::FLOAT )
+		return (double)v.to_float();
+	return v.type() == JSON::TYPE::INT ? (double)v.to_number() : def;
 }
 
 }

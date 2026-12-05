@@ -1,6 +1,5 @@
 #include "uxcd_units.hpp"
-
-#include <cstdlib>
+#include "uxcd_parse_num.hpp"
 
 namespace uxcd {
 
@@ -32,7 +31,11 @@ void parse_target(const std::string& target, std::string& host, int& port, std::
 		return;
 	}
 	host = t.substr(0, colon);
-	port = atoi(t.substr(colon + 1).c_str());
+	int p = 0;
+	if ( parse_int_strict(t.substr(colon + 1), p) && p >= 0 && p <= 65535 )
+		port = p;
+	// A malformed port leaves `port` unchanged (the caller's default stands)
+	// instead of misreading it: atoi("80x") used to yield 80.
 }
 
 }
