@@ -36,6 +36,13 @@ extern "C" {
 #include "config.hpp"
 #include "container.hpp"
 
+// pure helpers extracted from this file (namespace uxcd): filesystem, cron,
+// validation and unit/target parsing - shared with the CLI and host-testable
+#include "uxcd_fs.hpp"
+#include "uxcd_cron.hpp"
+#include "uxcd_validate.hpp"
+#include "uxcd_units.hpp"
+
 // the docker2uxc converter, called directly (after fork) instead of exec'd
 #include "convert.hpp"
 #include "http.hpp"
@@ -45,6 +52,20 @@ extern "C" {
 #include "space.hpp"     // free-space checks for the pull/build preflight
 
 namespace {
+
+// The extracted uxcd:: helpers above stay callable unqualified from this
+// file-local region, so the call sites below read unchanged.
+using uxcd::cron_field;
+using uxcd::cron_match;
+using uxcd::dir_size;
+using uxcd::json_bool;
+using uxcd::json_num;
+using uxcd::mkdir_p;
+using uxcd::parse_target;
+using uxcd::rm_rf;
+using uxcd::size_to_bytes;
+using uxcd::valid_name;
+using uxcd::write_secure;
 
 const std::string UXC_DIR     = "/etc/uxc/";
 const std::string CGROUP_BASE = "/sys/fs/cgroup/containers/";
@@ -58,16 +79,8 @@ const int INFRA_POLL_MS       = 100;     // poll step while waiting for the netn
 const int ADOPT_POLL_MS       = 3000;    // liveness poll for re-adopted containers
 const int STABLE_SECS         = 10;      // uptime over this resets the crash-backoff
 
-// Write `data` to `path` created mode 0600 from the start (no world-readable
-// window before a chmod) - the registry + shadow configs may hold env secrets.
-static bool write_secure(const std::string& path, const std::string& data, std::string& err) {
-	int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-	if ( fd < 0 ) { err = "cannot write " + path; return false; }
-	bool ok = ( write(fd, data.data(), data.size()) == (ssize_t)data.size());
-	close(fd);
-	if ( !ok ) { err = "write failed for " + path; return false; }
-	return true;
-}
+// write_secure()/mkdir_p()/rm_rf()/dir_size() now live in src/uxcd_fs.cpp
+// (namespace uxcd); the using-declarations above keep the call sites unchanged.
 
 // configurable via /etc/config/uxcd (uxcd::settings); set in init() from there.
 int RESTART_DELAY_MS     = 2000;
@@ -238,65 +251,7 @@ std::string cache_dir() {
 	return "/tmp/docker2uxc-cache";
 }
 
-// mkdir -p: create every component of `path`, ignoring already-exists. Used to
-// pre-create the bundle dir before a pull/build chdir()s into it.
-void mkdir_p(const std::string& path, mode_t mode) {
-	std::string acc;
-	for ( size_t i = 0; i < path.size(); ++i ) {
-		acc += path[i];
-		if ( path[i] == '/' && acc.size() > 1 )
-			mkdir(acc.c_str(), mode);
-	}
-	if ( !path.empty() && path.back() != '/' )
-		mkdir(path.c_str(), mode);
-}
-
-// recursive apparent size of a file or directory tree (lstat: don't follow links)
-unsigned long long dir_size(const std::string& path) {
-	struct stat st;
-	if ( lstat(path.c_str(), &st) != 0 )
-		return 0;
-	if ( !S_ISDIR(st.st_mode))
-		return (unsigned long long)st.st_size;
-	unsigned long long total = 0;
-	DIR* d = opendir(path.c_str());
-	if ( !d )
-		return 0;
-	struct dirent* e;
-	while (( e = readdir(d))) {
-		std::string n = e -> d_name;
-		if ( n == "." || n == ".." )
-			continue;
-		total += dir_size(path + "/" + n);
-	}
-	closedir(d);
-	return total;
-}
-
-// recursive delete. Callers MUST pass only derived paths (the blob cache or a
-// <bundle>.prev) - never arbitrary input; the guard just blocks obvious feet.
-bool rm_rf(const std::string& path) {
-	if ( path.empty() || path == "/" )
-		return false;
-	struct stat st;
-	if ( lstat(path.c_str(), &st) != 0 )
-		return true;                       // already gone
-	if ( S_ISDIR(st.st_mode)) {
-		DIR* d = opendir(path.c_str());
-		if ( d ) {
-			struct dirent* e;
-			while (( e = readdir(d))) {
-				std::string n = e -> d_name;
-				if ( n == "." || n == ".." )
-					continue;
-				rm_rf(path + "/" + n);
-			}
-			closedir(d);
-		}
-		return rmdir(path.c_str()) == 0;
-	}
-	return unlink(path.c_str()) == 0;
-}
+// mkdir_p()/dir_size()/rm_rf() now live in src/uxcd_fs.cpp (namespace uxcd).
 
 // ---- events ------------------------------------------------------------------
 // main wires this to ubus send_event; container.cpp stays ubus-agnostic.
@@ -475,21 +430,8 @@ pid_t find_jail_pid(const std::string& name) {
 }
 
 // ---- registry / config -------------------------------------------------------
-// A registry name becomes a single path component (/etc/uxc/<name>.json, the
-// shadow bundle dir, log files), so reject anything that could traverse or
-// produce odd files: non-empty, <=128 chars, [A-Za-z0-9._-], no leading dot
-// (blocks "." / ".." / hidden files; with no '/' allowed there is no traversal).
-bool valid_name(const std::string& name) {
-	if ( name.empty() || name.size() > 128 || name[0] == '.' )
-		return false;
-	for ( char c : name ) {
-		bool ok = ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) ||
-		          ( c >= '0' && c <= '9' ) || c == '_' || c == '-' || c == '.';
-		if ( !ok )
-			return false;
-	}
-	return true;
-}
+// valid_name()/json_bool()/json_num() now live in src/uxcd_validate.cpp
+// (namespace uxcd); parse_target() in src/uxcd_units.cpp.
 
 // Signature of the shadow-relevant config: every field that feeds the launched
 // bundle / ujail args, EXCLUDING fields the daemon applies live without a
@@ -552,29 +494,8 @@ bool write_auth(const JSON& j, std::string& err) {
 	return true;
 }
 
-void parse_target(const std::string& target, std::string& host, int& port, std::string& path) {
-	// host:port[/path]
-	std::string t = target;
-	size_t slash = t.find('/');
-	if ( slash != std::string::npos ) { path = t.substr(slash); t = t.substr(0, slash); }
-	size_t colon = t.rfind(':');
-	if ( colon != std::string::npos ) { host = t.substr(0, colon); port = atoi(t.substr(colon + 1).c_str()); }
-	else host = t;
-}
-
-// Tolerant registry accessors: /etc/uxc/<name>.json is hand-editable, so a
-// wrong-typed field must fall back to its default rather than throw - to_bool()
-// and to_number() throw on a mismatched JSON type, which would crash the daemon.
-bool json_bool(const JSON& o, const char* key, bool def) {
-	if ( !o.contains(key)) return def;
-	JSON v = o[key];
-	return v.type() == JSON::TYPE::BOOL ? v.to_bool() : def;
-}
-double json_num(const JSON& o, const char* key, double def) {
-	if ( !o.contains(key)) return def;
-	JSON v = o[key];
-	return ( v.type() == JSON::TYPE::INT || v.type() == JSON::TYPE::FLOAT ) ? v.to_number() : def;
-}
+// parse_target()/json_bool()/json_num() now live in src/uxcd_units.cpp and
+// src/uxcd_validate.cpp (namespace uxcd).
 
 void load_health(Container& c, const JSON& cfg) {
 	c.hc_checks.clear();
@@ -1005,6 +926,20 @@ void exec_async(const std::string& name, const std::vector<std::string>& cmd, in
 namespace uxcd { static void signal_and_reap(const std::string& name, pid_t target, const Container& c, const char* why); }
 
 namespace {   // back to the file-local helpers
+
+// Same extracted helpers as above (namespace uxcd); this second file-local
+// region needs its own declarations.
+using uxcd::cron_field;
+using uxcd::cron_match;
+using uxcd::dir_size;
+using uxcd::json_bool;
+using uxcd::json_num;
+using uxcd::mkdir_p;
+using uxcd::parse_target;
+using uxcd::rm_rf;
+using uxcd::size_to_bytes;
+using uxcd::valid_name;
+using uxcd::write_secure;
 
 // Apply a completed cycle's verdict: flip healthy/unhealthy on the retry
 // threshold, emit on transitions, auto-restart if configured. Shared by the
@@ -2254,55 +2189,7 @@ const int SCHED_POLL_MS = 30000;   // cron has minute resolution; 30s never miss
 
 // Match one cron field against `value`: supports  *  N  A-B  */S  A-B/S  and
 // comma-separated lists of those. lo/hi bound a "*" wildcard.
-bool cron_field(const std::string& spec, int value, int lo, int hi) {
-	size_t start = 0;
-	while ( start < spec.size()) {
-		size_t comma = spec.find(',', start);
-		std::string tok = spec.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-		start = ( comma == std::string::npos ) ? spec.size() : comma + 1;
-		if ( tok.empty()) continue;
-		int step = 1;
-		size_t slash = tok.find('/');
-		if ( slash != std::string::npos ) {
-			step = atoi(tok.c_str() + slash + 1);
-			tok.erase(slash);
-			if ( step < 1 ) step = 1;
-		}
-		int a, b;
-		if ( tok == "*" ) { a = lo; b = hi; }
-		else {
-			size_t dash = tok.find('-');
-			a = atoi(tok.c_str());
-			b = ( dash != std::string::npos ) ? atoi(tok.c_str() + dash + 1) : a;
-		}
-		if ( value < a || value > b ) continue;
-		if (( value - a ) % step == 0 ) return true;
-	}
-	return false;
-}
-
-// Match a 5-field cron ("min hour dom mon dow") against local time `t`. dow 0
-// and 7 are both Sunday. Standard quirk: when BOTH dom and dow are restricted
-// the rule fires if EITHER matches.
-bool cron_match(const std::string& cron, const struct tm& t) {
-	std::vector<std::string> f;
-	size_t p = 0;
-	while ( p < cron.size()) {
-		while ( p < cron.size() && cron[p] == ' ' ) p++;
-		if ( p >= cron.size()) break;
-		size_t q = cron.find(' ', p);
-		f.push_back(cron.substr(p, q == std::string::npos ? std::string::npos : q - p));
-		p = ( q == std::string::npos ) ? cron.size() : q;
-	}
-	if ( f.size() != 5 ) return false;
-	if ( !cron_field(f[0], t.tm_min,     0, 59)) return false;
-	if ( !cron_field(f[1], t.tm_hour,    0, 23)) return false;
-	if ( !cron_field(f[3], t.tm_mon + 1, 1, 12)) return false;
-	bool dom_m = cron_field(f[2], t.tm_mday, 1, 31);
-	bool dow_m = cron_field(f[4], t.tm_wday, 0, 7) || ( t.tm_wday == 0 && cron_field(f[4], 7, 0, 7));
-	if ( f[2] != "*" && f[4] != "*" ) return dom_m || dow_m;
-	return dom_m && dow_m;
-}
+// cron_field()/cron_match() now live in src/uxcd_cron.cpp (namespace uxcd).
 
 time_t update_cron_fired = 0;   // last-fire (minute de-dup) for the scheduled update check
 // Per-schedule fire time kept OUTSIDE c.schedules (which apply_config rebuilds on
@@ -2461,21 +2348,7 @@ static void swap_provenance(const std::string& name) {
 		logger::error << "uxcd: could not swap provenance of " << name << ": " << e << std::endl;
 }
 
-// Parse a human size ("256m", "1g", "0", "max") into a cgroup-writable string
-// (plain bytes, or "max"). "" = nonsense.
-static std::string size_to_bytes(const std::string& s) {
-	if ( s == "max" ) return "max";
-	unsigned long long v = 0;
-	std::string::size_type i = 0;
-	while ( i < s.size() && s[i] >= '0' && s[i] <= '9' ) { v = v * 10 + (unsigned long long)( s[i] - '0' ); i++; }
-	if ( i == 0 ) return "";
-	std::string suf = s.substr(i);
-	if      ( suf == "k" || suf == "K" ) v <<= 10;
-	else if ( suf == "m" || suf == "M" ) v <<= 20;
-	else if ( suf == "g" || suf == "G" ) v <<= 30;
-	else if ( !suf.empty()) return "";
-	return std::to_string(v);
-}
+// size_to_bytes() now lives in src/uxcd_units.cpp (namespace uxcd).
 
 // Enable a cgroup v2 controller for the container groups. ujail turns on only
 // memory and pids, so without this a container has no cpu.max at all and a CPU

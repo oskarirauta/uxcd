@@ -35,8 +35,17 @@ include docker2uxcd/Makefile.inc
 
 INCLUDES += -Iinclude
 
+# pure helpers extracted from src/container.cpp (namespace uxcd): no ubus/uloop
+# dependency, so the host test suite compiles them without OpenWrt libraries.
+# They ship in LIBOBJS because the daemon, uxc and uxe all link it.
+UXCD_MOD_OBJS:= \
+	objs/uxcd_fs.o \
+	objs/uxcd_cron.o \
+	objs/uxcd_validate.o \
+	objs/uxcd_units.o
+
 # shared dependency objects, reused by both binaries
-LIBOBJS:= $(JSON_OBJS) $(UBUS_OBJS) $(COMMON_OBJS) $(LOGGER_OBJS) $(SIGNAL_OBJS) $(USAGE_OBJS) $(UCI_OBJS)
+LIBOBJS:= $(JSON_OBJS) $(UBUS_OBJS) $(COMMON_OBJS) $(LOGGER_OBJS) $(SIGNAL_OBJS) $(USAGE_OBJS) $(UCI_OBJS) $(UXCD_MOD_OBJS)
 
 # the docker2uxc converter, linked into uxcd + uxc so they drive a pull/build by
 # calling docker2uxc::convert() after fork() instead of exec'ing a separate tool
@@ -64,6 +73,18 @@ objs/uxc.o: src/uxc.cpp
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c -o $@ $<;
 
 objs/compose.o: src/compose.cpp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c -o $@ $<;
+
+objs/uxcd_fs.o: src/uxcd_fs.cpp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c -o $@ $<;
+
+objs/uxcd_cron.o: src/uxcd_cron.cpp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c -o $@ $<;
+
+objs/uxcd_validate.o: src/uxcd_validate.cpp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -c -o $@ $<;
+
+objs/uxcd_units.o: src/uxcd_units.cpp
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -c -o $@ $<;
 
 # libraries go AFTER the objects (needed by --as-needed toolchains like Alpine)
