@@ -100,4 +100,12 @@
 // package installation. The chroot environment used for Dockerfile RUN steps
 // now bind-mounts /dev/pts recursively and ensures /dev/null exists before
 // executing commands, which apt/dpkg require to function correctly.
-#define UXCD_VERSION "3.6.5"
+// 3.6.6: CPU load reporting fixes - the percentage was always of one core, so
+// a multithreaded container (e.g. Frigate) legitimately reads over 100%; the
+// LuCI column is now labelled "CPU %" with a tooltip saying so, the sampling
+// clock is monotonic (a wall-clock step no longer bends the window), a too-soon
+// resample reports unknown instead of redisplaying a stale figure (and no
+// longer duplicates the point into the sparkline), and the resource healthcheck
+// divides by the measured cycle length instead of the configured interval, so a
+// late tick on a loaded box no longer over-reports.
+#define UXCD_VERSION "3.6.6"
