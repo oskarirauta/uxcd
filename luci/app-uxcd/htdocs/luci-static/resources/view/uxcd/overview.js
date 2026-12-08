@@ -72,16 +72,22 @@ return view.extend({
 	},
 
 	cpuLast: {},
+	cpuFresh: {},   // name -> true when cpuLast was (re)sampled on the latest refresh
 	cpuPct: function(name, cpu_usec) {
-		var now = Date.now(), p = this.cpuPrev[name];
+		// Monotonic clock: a wall-clock step (NTP) must not bend the sampling window.
+		var now = performance.now(), p = this.cpuPrev[name];
 		// Too soon since the last sample (e.g. a manual refresh right after a poll)
-		// makes a tiny dt blow the % up - reuse the last value instead of spiking.
-		if (p && now - p.t < 2000)
-			return (name in this.cpuLast) ? this.cpuLast[name] : null;
+		// makes a tiny dt blow the % up - report unknown until the next poll
+		// instead of redisplaying a stale figure as if it were fresh.
+		if (p && now - p.t < 2000) {
+			this.cpuFresh[name] = false;
+			return null;
+		}
 		var pct = (p && now > p.t) ? (cpu_usec - p.cpu) / ((now - p.t) * 1000) * 100 : null;
 		if (pct != null && pct < 0) pct = 0;
 		this.cpuPrev[name] = { cpu: cpu_usec, t: now };
 		this.cpuLast[name] = pct;
+		this.cpuFresh[name] = true;
 		return pct;
 	},
 
@@ -96,7 +102,10 @@ return view.extend({
 			self.runByName[c.name] = !!c.running;
 			var h = self.statsHist[c.name] || (self.statsHist[c.name] = { mem: [], cpu: [] });
 			h.mem.push(c.running ? (c.memory || 0) : 0);
-			h.cpu.push(c.running ? (self.cpuLast[c.name] || 0) : 0);
+			// A short-dt refresh carries no new CPU sample (cpuPct returns null) -
+			// don't duplicate the previous point into the sparkline ring.
+			if (self.cpuFresh[c.name] !== false)
+				h.cpu.push(c.running ? (self.cpuLast[c.name] || 0) : 0);
 			if (h.mem.length > self.STATS_MAX) h.mem.shift();
 			if (h.cpu.length > self.STATS_MAX) h.cpu.shift();
 		});
@@ -1439,7 +1448,7 @@ return view.extend({
 			E('div', { 'class': 'th', 'style': 'width:2.5em' }, ''),
 			th('status', _('Status')),
 			th('memory', _('Memory'), true),
-			th('cpu', _('CPU'), true),
+			th('cpu', _('CPU %'), true),
 			th('pids', _('PIDs'), true),
 			E('div', { 'class': 'th', 'style': 'text-align:center' }, _('Network')),
 			E('div', { 'class': 'th cbi-section-actions', 'style': 'text-align:center' }, _('Actions'))
@@ -1472,7 +1481,7 @@ return view.extend({
 					c.last_update == 'rolled_back' ? E('span', { 'style': 'margin-left:.4em', 'title': _('Auto-rolled back: the updated image did not become healthy') }, uxcd.badge(_('rolled back'), 'down')) : ''
 				]),
 				E('div', { 'class': 'td', 'data-title': _('Memory'), 'style': 'text-align:center' }, c.running ? uxcd.fmtBytes(c.memory) : '-'),
-				E('div', { 'class': 'td', 'data-title': _('CPU'), 'style': 'text-align:center' }, (c.running && pct != null) ? pct.toFixed(0) + '%' : '-'),
+				E('div', { 'class': 'td', 'data-title': _('CPU'), 'style': 'text-align:center', 'title': _('Percent of one CPU core; a multithreaded container can exceed 100%') }, (c.running && pct != null) ? pct.toFixed(0) + '%' : '-'),
 				E('div', { 'class': 'td', 'data-title': _('PIDs'), 'style': 'text-align:center' }, c.running ? (c.pids || 0) : '-'),
 				E('div', { 'class': 'td', 'data-title': _('Network'), 'style': 'text-align:center' },
 					c.infra ? c.infra
@@ -1491,7 +1500,7 @@ return view.extend({
 			var live = {};
 			containers.forEach(function(c) { live[c.name] = true; });
 			Object.keys(self.cpuPrev).forEach(function(n) {
-				if (!live[n]) { delete self.cpuPrev[n]; delete self.cpuLast[n]; }
+				if (!live[n]) { delete self.cpuPrev[n]; delete self.cpuLast[n]; delete self.cpuFresh[n]; }
 			});
 			var el = document.getElementById('uxcd-table');
 			if (el)
