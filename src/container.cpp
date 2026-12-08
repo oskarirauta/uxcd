@@ -177,6 +177,7 @@ struct Container {
 	bool hc_restart = false;          // restart the container when it goes unhealthy
 	bool hc_scheduled = false;
 	unsigned long long hc_last_cpu = 0; // last cpu_usec sample (for cpu%)
+	double hc_last_time = 0;            // CLOCK_MONOTONIC seconds of that sample
 	struct uloop_process hc_proc;      // async health-worker exit supervision (stable address required)
 	pid_t hc_worker = 0;               // running health-worker pid (0 = none); blocks overlapping cycles
 	bool hc_resource_ok = true;        // in-process resource-probe verdict, AND-ed with the worker's result
@@ -330,6 +331,14 @@ unsigned long long read_u64(const std::string& path) {
 	unsigned long long v = 0;
 	if ( f ) f >> v;
 	return v;
+}
+
+// Monotonic seconds for sampling intervals: the uloop tick can run late (or be
+// skipped while a health worker runs), so deltas must use measured time.
+static double mono_now() {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0;
 }
 
 unsigned long long read_cpu_usec(const std::string& cgdir) {
@@ -738,12 +747,17 @@ bool resource_probe(Container& c, const HealthCheck& h) {
 		ok = false;
 	if ( h.cpu_max > 0 ) {
 		unsigned long long now = read_cpu_usec(cg);
-		if ( c.hc_last_cpu > 0 && now >= c.hc_last_cpu && c.hc_interval > 0 ) {
-			double pct = (double)(now - c.hc_last_cpu) / ((double)c.hc_interval * 10000.0);
+		double t = mono_now();
+		// Divide by the MEASURED cycle length, not the configured interval: the
+		// uloop tick can run late on a loaded box (or be skipped while a worker
+		// runs), and the fixed divisor then over-reports the percentage.
+		if ( c.hc_last_cpu > 0 && now >= c.hc_last_cpu && c.hc_last_time > 0 && t > c.hc_last_time ) {
+			double pct = (double)(now - c.hc_last_cpu) / ((t - c.hc_last_time) * 1000000.0) * 100.0;
 			if ( pct > h.cpu_max )
 				ok = false;
 		}
 		c.hc_last_cpu = now;
+		c.hc_last_time = t;
 	}
 	return ok;
 }
@@ -2853,6 +2867,7 @@ void launch(Container& c) {
 	c.lfd_active = true;
 
 	c.hc_last_cpu = 0;
+	c.hc_last_time = 0;
 	schedule_health(c.name);
 
 	logger::info << "uxcd: started container " << c.name << " (pid " << pid << ")" << std::endl;

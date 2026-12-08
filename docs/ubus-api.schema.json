@@ -45,7 +45,7 @@
 				"uptime": { "type": "integer", "description": "Seconds since the current launch (running only)." },
 				"memory": { "type": "integer", "description": "Current memory use in bytes (running only)." },
 				"memory_peak": { "type": "integer", "description": "Peak memory use in bytes." },
-				"cpu_usec": { "type": "integer", "description": "Cumulative CPU time in microseconds; clients derive a percentage from successive samples." },
+				"cpu_usec": { "type": "integer", "description": "Cumulative CPU time in microseconds; clients derive a percentage from successive samples. The percentage is of one CPU core, so a multithreaded container can exceed 100%." },
 				"pids": { "type": "integer", "description": "Process count (running only)." },
 				"pid": { "type": "integer", "description": "ujail pid of the container's init." },
 				"infra": { "type": "string", "description": "Shared (infra) netns joined, if any." },
